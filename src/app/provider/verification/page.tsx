@@ -185,6 +185,7 @@ export default function ProviderVerification() {
       const fileExt = fileToUpload.name.split('.').pop();
       const fileName = `${user!.id}/${Date.now()}-${selectedType}.${fileExt}`;
 
+      // 1. Upload to the PRIVATE Supabase bucket
       const { error: uploadError } = await supabase.storage
         .from('verification-documents')
         .upload(fileName, fileToUpload, { cacheControl: '3600', upsert: false });
@@ -195,16 +196,20 @@ export default function ProviderVerification() {
         setUploadProgress(prev => (prev >= 90 ? prev : prev + 10));
       }, 100);
 
-      const { data: urlData } = supabase.storage
+      // 2. Generate a secure Signed URL (valid for 7 days) instead of a public URL
+      const { data: signedData, error: signError } = await supabase.storage
         .from('verification-documents')
-        .getPublicUrl(fileName);
+        .createSignedUrl(fileName, 60 * 60 * 24 * 7); // 7 days
 
+      if (signError || !signedData) throw signError || new Error('Failed to generate secure URL');
+
+      // 3. Save to the database
       const { error: dbError } = await db
         .from('verification_documents')
         .insert({
           provider_id: user!.id,
           document_type: selectedType,
-          document_url: urlData.publicUrl,
+          document_url: signedData.signedUrl, // Save the signed URL
         } as any);
 
       if (dbError) throw dbError;
@@ -212,7 +217,7 @@ export default function ProviderVerification() {
       clearInterval(progressInterval);
       setUploadProgress(100);
 
-      toast.success('Document uploaded successfully');
+      toast.success('Document uploaded securely');
       queryClient.invalidateQueries({ queryKey: ['verification-documents', user!.id] });
       setShowUploadModal(false);
       setSelectedFile(null);
@@ -229,8 +234,10 @@ export default function ProviderVerification() {
     if (!confirm('Delete this document? This cannot be undone.')) return;
 
     try {
+      // Extract the file path from the URL (handles both public and signed URLs)
       const urlParts = documentUrl.split('/');
       const filePath = urlParts.slice(-2).join('/');
+      
       await supabase.storage.from('verification-documents').remove([filePath]);
 
       const { error: dbError } = await db

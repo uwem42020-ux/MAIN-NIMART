@@ -31,22 +31,31 @@ export default function CustomerProfile() {
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !user) return;
 
     setUploading(true);
     try {
       const compressedFile = await compressImage(file);
 
-      const fileName = `${user!.id}/${user!.id}-${Date.now()}.jpg`;
+      const fileName = `${user.id}/${user.id}-${Date.now()}.jpg`;
 
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(fileName, compressedFile, { upsert: true });
+      // Send to our new Cloudflare API route instead of Supabase
+      const formData = new FormData();
+      formData.append('file', compressedFile);
+      formData.append('bucket', 'avatars');
+      formData.append('path', fileName);
 
-      if (uploadError) throw uploadError;
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
 
-      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(fileName);
-      const newAvatarUrl = urlData.publicUrl;
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Upload failed');
+      }
+
+      const { url: newAvatarUrl } = await res.json();
 
       await updateProfile({ avatar_url: newAvatarUrl });
       setAvatarUrl(newAvatarUrl);

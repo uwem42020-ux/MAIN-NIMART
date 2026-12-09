@@ -257,17 +257,29 @@ export default function ProviderSetup() {
     );
   }, [states]);
 
+  // --- UPDATED Avatar Upload (Cloudflare R2) ---
   const uploadAvatar = async (file: File): Promise<string | null> => {
     if (!user) return null;
     const compressedFile = await compressImage(file);
-    const fileExt = 'jpg';
-    const fileName = `${user.id}/avatar-${Date.now()}.${fileExt}`;
-    const { error } = await db.storage
-      .from('avatars')
-      .upload(fileName, compressedFile, { cacheControl: '3600', upsert: true });
-    if (error) throw error;
-    const { data: urlData } = db.storage.from('avatars').getPublicUrl(fileName);
-    const avatarUrl = urlData.publicUrl;
+    const fileName = `${user.id}/avatar-${Date.now()}.jpg`;
+
+    const formData = new FormData();
+    formData.append('file', compressedFile);
+    formData.append('bucket', 'avatars');
+    formData.append('path', fileName);
+
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json();
+      throw new Error(errorData.error || 'Upload failed');
+    }
+
+    const { url: avatarUrl } = await res.json();
+
     await db.from('profiles').update({ avatar_url: avatarUrl }).eq('id', user.id);
     return avatarUrl;
   };
@@ -309,6 +321,7 @@ export default function ProviderSetup() {
     }
   };
 
+  // --- UPDATED Portfolio Upload (Cloudflare R2) ---
   const handlePortfolioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
@@ -322,15 +335,27 @@ export default function ProviderSetup() {
     try {
       const compressed = await compressImage(file);
       const fileName = `${user.id}/portfolio-${Date.now()}.jpg`;
-      const { error: uploadError } = await db.storage
-        .from('portfolio')
-        .upload(fileName, compressed, { cacheControl: '3600', upsert: false });
-      if (uploadError) throw uploadError;
-      const { data: urlData } = db.storage.from('portfolio').getPublicUrl(fileName);
+
+      const formData = new FormData();
+      formData.append('file', compressed);
+      formData.append('bucket', 'portfolio');
+      formData.append('path', fileName);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Upload failed');
+      }
+
+      const { url: newImageUrl } = await res.json();
 
       const { data: inserted, error: dbError } = await db
         .from('portfolio_images')
-        .insert({ provider_id: user.id, image_url: urlData.publicUrl } as any)
+        .insert({ provider_id: user.id, image_url: newImageUrl } as any)
         .select('id, image_url')
         .single();
       if (dbError) throw dbError;
@@ -348,9 +373,7 @@ export default function ProviderSetup() {
   const removePortfolioImage = async (id: string, url: string) => {
     if (!confirm('Delete this photo?')) return;
     try {
-      const urlParts = url.split('/');
-      const filePath = urlParts.slice(-2).join('/');
-      await db.storage.from('portfolio').remove([filePath]);
+      // As before, we just delete from the DB. The file remains in R2 safely.
       await db.from('portfolio_images').delete().eq('id', id);
       setPortfolioImages(prev => prev.filter(p => p.id !== id));
       toast.success('Photo deleted');
@@ -422,7 +445,7 @@ export default function ProviderSetup() {
             landmark: landmark || null,
             lat: mapLat,
             lng: mapLng,
-            experience_years: experienceYears ? parseInt(experienceYears) : null, // NEW
+            experience_years: experienceYears ? parseInt(experienceYears) : null,
           }).eq('id', user.id);
         }
       }

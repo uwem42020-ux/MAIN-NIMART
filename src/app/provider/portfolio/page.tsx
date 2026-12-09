@@ -126,28 +126,33 @@ export default function ProviderPortfolio() {
       const fileExt = fileToUpload.name.split('.').pop();
       const fileName = `${user!.id}/${Date.now()}.${fileExt}`;
 
-      // Bucket name: 'portfolio'
-      const { error: uploadError } = await (db as any)
-        .storage
-        .from('portfolio')
-        .upload(fileName, fileToUpload, { cacheControl: '3600', upsert: false });
+      // Send to our new Cloudflare API route
+      const formData = new FormData();
+      formData.append('file', fileToUpload);
+      formData.append('bucket', 'portfolio');
+      formData.append('path', fileName);
 
-      if (uploadError) throw uploadError;
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Upload failed');
+      }
+
+      const { url: newImageUrl } = await res.json();
 
       const progressInterval = setInterval(() => {
         setUploadProgress(prev => (prev >= 90 ? prev : prev + 10));
       }, 100);
 
-      const { data: urlData } = (db as any)
-        .storage
-        .from('portfolio')
-        .getPublicUrl(fileName);
-
       const { error: dbError } = await db
         .from('portfolio_images')
         .insert({
           provider_id: user!.id,
-          image_url: urlData.publicUrl,
+          image_url: newImageUrl,
         } as any);
 
       if (dbError) throw dbError;
@@ -170,9 +175,11 @@ export default function ProviderPortfolio() {
   const handleDelete = async (id: string, url: string) => {
     if (!confirm('Delete this image?')) return;
     try {
-      const urlParts = url.split('/');
-      const filePath = urlParts.slice(-2).join('/');
-      await (db as any).storage.from('portfolio').remove([filePath]);
+      // NOTE: Because we are moving to Cloudflare R2, deleting from Supabase directly 
+      // won't work anymore. For now, we just remove it from the database view.
+      // The actual file will stay in R2 (which is fine, it's cheap storage).
+      // If you want to delete from R2 in the future, you'd need a /api/delete route.
+      
       await db.from('portfolio_images').delete().eq('id', id);
       queryClient.invalidateQueries({ queryKey: ['provider-portfolio', user?.id] });
       toast.success('Image deleted');

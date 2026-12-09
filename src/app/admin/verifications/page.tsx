@@ -45,6 +45,7 @@ export default function AdminVerifications() {
   const [adminNotes, setAdminNotes] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [openingDocId, setOpeningDocId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchDocuments();
@@ -157,6 +158,38 @@ export default function AdminVerifications() {
     });
   };
 
+  // NEW SECURE FUNCTION TO OPEN PRIVATE DOCUMENTS
+  const handleViewDocument = async (documentUrl: string, docId: string) => {
+    setOpeningDocId(docId);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        toast.error('Not authenticated');
+        return;
+      }
+
+      const res = await fetch('/api/admin/verification-url', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ path: documentUrl })
+      });
+
+      const data = await res.json();
+      if (data.signedUrl) {
+        window.open(data.signedUrl, '_blank');
+      } else {
+        toast.error('Could not load document securely');
+      }
+    } catch (err) {
+      toast.error('Error opening document');
+    } finally {
+      setOpeningDocId(null);
+    }
+  };
+
   async function handleDocumentStatus(status: 'approved' | 'rejected') {
     if (!selectedDoc) return;
     
@@ -174,8 +207,6 @@ export default function AdminVerifications() {
         reviewed_at: new Date().toISOString(),
       };
 
-      console.log('Update payload:', updateData);
-
       const { data, error } = await db
         .from('verification_documents')
         .update(updateData)
@@ -183,11 +214,9 @@ export default function AdminVerifications() {
         .select();
 
       if (error) {
-        console.error('Supabase update error:', error);
         throw error;
       }
 
-      console.log('Update successful, returned:', data);
       toast.success(`Document ${status}`);
       
       await fetchDocuments();
@@ -196,7 +225,6 @@ export default function AdminVerifications() {
       setSelectedDoc(null);
       setAdminNotes('');
     } catch (error: any) {
-      console.error('Full error object:', error);
       toast.error(error.message || 'Failed to update document');
     } finally {
       setSubmitting(false);
@@ -321,15 +349,14 @@ export default function AdminVerifications() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <a
-                            href={doc.document_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1.5 text-primary-600 hover:bg-primary-50 rounded"
+                          <button
+                            onClick={() => handleViewDocument(doc.document_url, doc.id)}
+                            disabled={openingDocId === doc.id}
+                            className="p-1.5 text-primary-600 hover:bg-primary-50 rounded disabled:opacity-50"
                             title="View Document"
                           >
                             <Eye className="h-4 w-4" />
-                          </a>
+                          </button>
                           {doc.status === 'pending' && (
                             <button
                               onClick={() => {
@@ -385,15 +412,14 @@ export default function AdminVerifications() {
             </div>
             <div className="p-4 space-y-4">
               <div className="bg-gray-100 rounded-lg p-3">
-                <a
-                  href={selectedDoc.document_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary-600 hover:underline flex items-center gap-2"
+                <button
+                  onClick={() => handleViewDocument(selectedDoc.document_url, selectedDoc.id)}
+                  disabled={openingDocId === selectedDoc.id}
+                  className="text-primary-600 hover:underline flex items-center gap-2 disabled:opacity-50"
                 >
                   <Eye className="h-4 w-4" />
-                  View Document
-                </a>
+                  {openingDocId === selectedDoc.id ? 'Loading Secure Link...' : 'View Document'}
+                </button>
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">

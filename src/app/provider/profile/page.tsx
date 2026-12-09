@@ -153,19 +153,34 @@ export default function ProviderProfile() {
     return () => clearInterval(interval);
   }, [locationStatus]);
 
-  // --- Avatar upload ---
+  // --- Avatar upload (UPDATED FOR CLOUDFLARE) ---
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !user) return;
     setUploadingAvatar(true);
     try {
       const fileExt = file.name.split('.').pop();
-      const fileName = `${user!.id}/avatar-${Date.now()}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage.from('avatars').upload(fileName, file);
-      if (uploadError) throw uploadError;
-      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(fileName);
-      await updateProfile({ avatar_url: urlData.publicUrl });
-      setAvatarUrl(urlData.publicUrl);
+      const fileName = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('bucket', 'avatars');
+      formData.append('path', fileName);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Upload failed');
+      }
+
+      const { url: newAvatarUrl } = await res.json();
+
+      await updateProfile({ avatar_url: newAvatarUrl });
+      setAvatarUrl(newAvatarUrl);
       toast.success('Profile picture uploaded');
     } catch (error: any) {
       toast.error('Upload failed: ' + error.message);
@@ -174,19 +189,34 @@ export default function ProviderProfile() {
     }
   };
 
-  // --- Cover photo upload ---
+  // --- Cover photo upload (UPDATED FOR CLOUDFLARE) ---
   const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !user) return;
     setUploadingCover(true);
     try {
       const fileExt = file.name.split('.').pop();
-      const fileName = `${user!.id}/cover-${Date.now()}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage.from('avatars').upload(fileName, file);
-      if (uploadError) throw uploadError;
-      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(fileName);
-      await updateProfile({ cover_photo: urlData.publicUrl });
-      setCoverPhoto(urlData.publicUrl);
+      const fileName = `${user.id}/cover-${Date.now()}.${fileExt}`;
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('bucket', 'avatars'); // still uses avatars bucket
+      formData.append('path', fileName);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Upload failed');
+      }
+
+      const { url: newCoverUrl } = await res.json();
+
+      await updateProfile({ cover_photo: newCoverUrl });
+      setCoverPhoto(newCoverUrl);
       toast.success('Cover photo updated');
     } catch (error: any) {
       toast.error(error.message);
