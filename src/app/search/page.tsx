@@ -6,6 +6,9 @@ import { SearchClient } from './SearchClient';
 import type { ProviderWithProfile } from '@/components/provider/ProviderCardPortrait';
 import { buildMetadata } from '@/lib/seo';
 
+// 🔥 Cache the search page for 5 minutes to save Vercel CPU
+export const revalidate = 300; 
+
 interface SearchPageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }

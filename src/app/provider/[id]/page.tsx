@@ -14,8 +14,11 @@ const getProvider = cache(async (id: string) => {
     Authorization: `Bearer ${serviceKey}`,
   };
   
-  // 🔥 FIX: Added cache: 'no-store' so profile updates show immediately
-  const fetchOpts = { headers, cache: 'no-store' as RequestCache };
+  // 🔥 FIX: Cache the main profile data for 1 hour
+  const fetchOpts = { 
+    headers, 
+    next: { revalidate: 3600 } 
+  };
 
   try {
     const providerRes = await fetch(
@@ -39,6 +42,7 @@ const getProvider = cache(async (id: string) => {
       fetch(`${supabaseUrl}/rest/v1/portfolio_images?provider_id=eq.${id}&order=created_at.desc`, fetchOpts),
       fetch(`${supabaseUrl}/rest/v1/reviews?provider_id=eq.${id}&select=id,rating,content,created_at,reviewer:reviewer_id(full_name,avatar_url)&order=created_at.desc`, fetchOpts),
       fetch(`${supabaseUrl}/rest/v1/provider_services?provider_id=eq.${id}&order=created_at.asc`, fetchOpts),
+      // 🔥 Keep these two as no-store for real-time stats
       fetch(`${supabaseUrl}/rest/v1/rpc/get_provider_completed_bookings`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
