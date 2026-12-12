@@ -234,7 +234,7 @@ export const ProviderCard = memo(function ProviderCard({
           )}
         >
           <Clock className="h-3 w-3 mr-1" />
-          <span>
+          <span suppressHydrationWarning>
             {isPortrait ? 'Last seen ' : ''}
             {lastSeen}
           </span>
