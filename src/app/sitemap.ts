@@ -41,16 +41,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Update this list each time you add a new article to src/content/hiring/.
   const writtenHiringPages: Array<{ category: string; state: string }> = [
     { category: 'barbers', state: 'lagos' },
-    // Add more here as you write articles:
-    // { category: 'barbers', state: 'abuja' },
-    // { category: 'hairdressers', state: 'lagos' },
-    // { category: 'hairdressers', state: 'abuja' },
-    // { category: 'makeup-artists', state: 'lagos' },
-    // { category: 'makeup-artists', state: 'abuja' },
-    // { category: 'private-cooks', state: 'lagos' },
-    // { category: 'private-cooks', state: 'abuja' },
-    // { category: 'delivery', state: 'lagos' },
-    // { category: 'delivery', state: 'abuja' },
+    { category: 'barbers', state: 'abuja' },
+    { category: 'hairdressers', state: 'lagos' },
+    { category: 'hairdressers', state: 'abuja' },
+    { category: 'makeup-artists', state: 'lagos' },
+    { category: 'makeup-artists', state: 'abuja' },
+    { category: 'private-cooks', state: 'lagos' },
+    { category: 'private-cooks', state: 'abuja' },
+    { category: 'delivery', state: 'lagos' },
+    { category: 'delivery', state: 'abuja' },
   ];
 
   const hiringUrls = writtenHiringPages
