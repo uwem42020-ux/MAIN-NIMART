@@ -2,6 +2,7 @@
 import { MetadataRoute } from 'next';
 import { db } from '@/lib/supabase-any';
 import { TIERS } from '@/data/categories';
+import { HIRING_CATEGORIES, HIRING_STATES } from '@/data/hiring-categories';
 
 // Regenerate sitemap at most once per hour. Keeps URLs fresh
 // when providers join or leave without waiting for the next deploy.
@@ -32,6 +33,37 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE_URL}/book-haircut-home-service`, priority: 0.9, changeFrequency: 'weekly' as const },
     { url: `${BASE_URL}/fridge-repair-near-me-open-now`, priority: 0.9, changeFrequency: 'weekly' as const },
   ];
+
+  // ── Hiring pages ──
+  // Only include hiring pages where the article file actually exists.
+  // If we list a URL in the sitemap that 404s (no article), Google will
+  // flag it as "URL in sitemap but 404" — so we only include what we've written.
+  // Update this list each time you add a new article to src/content/hiring/.
+  const writtenHiringPages: Array<{ category: string; state: string }> = [
+    { category: 'barbers', state: 'lagos' },
+    // Add more here as you write articles:
+    // { category: 'barbers', state: 'abuja' },
+    // { category: 'hairdressers', state: 'lagos' },
+    // { category: 'hairdressers', state: 'abuja' },
+    // { category: 'makeup-artists', state: 'lagos' },
+    // { category: 'makeup-artists', state: 'abuja' },
+    // { category: 'private-cooks', state: 'lagos' },
+    // { category: 'private-cooks', state: 'abuja' },
+    // { category: 'delivery', state: 'lagos' },
+    // { category: 'delivery', state: 'abuja' },
+  ];
+
+  const hiringUrls = writtenHiringPages
+    .filter(({ category, state }) =>
+      HIRING_CATEGORIES.some(c => c.slug === category) &&
+      HIRING_STATES.some(s => s.slug === state)
+    )
+    .map(({ category, state }) => ({
+      url: `${BASE_URL}/hiring/${category}/${state}`,
+      lastModified: new Date(),
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    }));
 
   // Provider pages
   const { data: providers } = await db
@@ -68,8 +100,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   // ── Fetch all available providers once ──
-  // Note: get_search_providers() already filters by is_available = true,
-  // so all providers here are guaranteed to be live and indexable.
   const { data: allProvidersData } = await db.rpc('get_search_providers');
   const allProviders = Array.isArray(allProvidersData) ? (allProvidersData as any[]) : [];
 
@@ -140,6 +170,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     ...staticPages,
+    ...hiringUrls,        // ← ADDED
     ...providerUrls,
     ...blogUrls,
     ...tierUrls,
