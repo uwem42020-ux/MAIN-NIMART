@@ -12,6 +12,27 @@ interface OptimizedImageProps {
   quality?: number;
   loading?: 'lazy' | 'eager';
   fetchpriority?: 'high' | 'low' | 'auto';
+  // Pass true to skip Next.js image optimization for this specific image
+  // (useful for small images that don't benefit from optimization)
+  unoptimized?: boolean;
+}
+
+// Skip Next.js image optimization for tiny/simple images.
+// These don't benefit from optimization but still count toward
+// Vercel's Image Transformation quota.
+function shouldSkipOptimization(src: string, unoptimized?: boolean): boolean {
+  if (unoptimized) return true;
+
+  // SVGs are vector graphics — optimization adds no value
+  if (src.endsWith('.svg') || src.endsWith('.ico')) return true;
+
+  // GIFs — Next.js doesn't optimize these anyway
+  if (src.endsWith('.gif')) return true;
+
+  // Common small-icon paths — logos, favicons, coins, default avatars, placeholders
+  if (/\/(logo|icon|favicon|coin|avatar-default|placeholder|og-image)/i.test(src)) return true;
+
+  return false;
 }
 
 export function OptimizedImage({
@@ -23,6 +44,7 @@ export function OptimizedImage({
   quality = 80,
   loading = 'lazy',
   fetchpriority = 'auto',
+  unoptimized,
 }: OptimizedImageProps) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<string | undefined>(undefined);
@@ -42,6 +64,8 @@ export function OptimizedImage({
     },
     []
   );
+
+  const skip = shouldSkipOptimization(src, unoptimized);
 
   return (
     <div
@@ -69,6 +93,7 @@ export function OptimizedImage({
         loading={loading}
         {...(loading === 'eager' ? { priority: true } : {})}
         sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 280px"
+        unoptimized={skip}
         className={cn(
           'object-cover transition-opacity duration-500',
           isLoaded ? 'opacity-100' : 'opacity-0'
