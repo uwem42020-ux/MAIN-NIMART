@@ -319,9 +319,9 @@ export function ProviderProfileClient({ initialProvider }: { initialProvider: Fu
 
   useEffect(() => {
     if (searchParams.get('book') === 'true' && user) {
-      setShowBookingModal(true);
+      router.push(`/book/${id}`);
     }
-  }, [searchParams, user]);
+  }, [searchParams, user, router, id]);
 
   useEffect(() => {
     if (searchParams.get('review') === 'true') {
@@ -394,6 +394,7 @@ export function ProviderProfileClient({ initialProvider }: { initialProvider: Fu
   const lgaName = provider?.profile?.lga_name || 'your area';
   const providerName = provider?.business_name || provider?.profile?.full_name || 'Provider';
   const providerLgaId = provider?.profile?.lga_id;
+  const hasServices = (provider?.services?.length || 0) > 0;
 
   const shortDescription = provider?.description
     ? provider.description.length > 150
@@ -534,7 +535,9 @@ export function ProviderProfileClient({ initialProvider }: { initialProvider: Fu
 
         <div className="px-2 mb-6">
           <div className="flex flex-nowrap gap-1 justify-center">
-            <button onClick={() => requireAuth(() => setShowBookingModal(true))} className="flex-shrink-0 flex flex-col items-center justify-center gap-1 px-2 py-1.5 bg-primary-600 text-white text-[10px] font-semibold rounded-xl w-14 shadow-md shadow-primary-600/20"><Calendar className="h-4 w-4" /><span>Book</span></button>
+            {hasServices && (
+              <button onClick={() => requireAuth(() => router.push(`/book/${id}`))} className="flex-shrink-0 flex flex-col items-center justify-center gap-1 px-2 py-1.5 bg-primary-600 text-white text-[10px] font-semibold rounded-xl w-14 shadow-md shadow-primary-600/20"><Calendar className="h-4 w-4" /><span>Book</span></button>
+            )}
             <button onClick={() => requireAuth(openChat)} className="flex-shrink-0 flex flex-col items-center justify-center gap-1 px-2 py-1.5 border border-gray-200 bg-white text-gray-700 text-[10px] font-semibold rounded-xl w-14 shadow-sm"><MessageCircle className="h-4 w-4" /><span>Message</span></button>
             <button onClick={() => requireAuth(() => setShowReportModal(true))} className="flex-shrink-0 flex flex-col items-center justify-center gap-1 px-2 py-1.5 border border-red-200 bg-red-50 text-red-600 text-[10px] font-semibold rounded-xl w-14 shadow-sm"><Flag className="h-4 w-4" /><span>Report</span></button>
             <button onClick={shareProviderLink} className="flex-shrink-0 flex flex-col items-center justify-center gap-1 px-2 py-1.5 border border-gray-200 bg-white text-gray-700 text-[10px] font-semibold rounded-xl w-14 shadow-sm"><Share2 className="h-4 w-4" /><span>Share</span></button>
@@ -558,6 +561,15 @@ export function ProviderProfileClient({ initialProvider }: { initialProvider: Fu
             </div>
           </div>
         </div>
+
+        {!hasServices && (
+          <div className="mx-4 mb-6 bg-primary-50 border border-primary-100 rounded-xl p-3 flex items-start gap-2">
+            <MessageCircle className="h-4 w-4 text-primary-600 flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-gray-700">
+              {providerName} hasn&apos;t listed any services yet. Message them to ask about pricing and availability.
+            </p>
+          </div>
+        )}
 
         {provider?.portfolio_images?.length > 0 && (
           <div className="px-4 mb-6">
@@ -688,7 +700,9 @@ export function ProviderProfileClient({ initialProvider }: { initialProvider: Fu
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => requireAuth(() => setShowBookingModal(true))} className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-semibold rounded-xl hover:bg-primary-700 shadow-md shadow-primary-600/20 transition-all"><Calendar className="h-5 w-5" />Book</button>
+                {hasServices && (
+                  <button onClick={() => requireAuth(() => router.push(`/book/${id}`))} className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-semibold rounded-xl hover:bg-primary-700 shadow-md shadow-primary-600/20 transition-all"><Calendar className="h-5 w-5" />Book</button>
+                )}
                 <button onClick={() => requireAuth(openChat)} className="flex items-center gap-2 px-5 py-2.5 border border-gray-200 bg-white text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50 shadow-sm transition-all"><MessageCircle className="h-5 w-5" />Message</button>
                 <button onClick={() => requireAuth(() => setShowReportModal(true))} className="flex items-center gap-2 px-5 py-2.5 border border-red-200 bg-red-50 text-red-600 text-sm font-semibold rounded-xl hover:bg-red-100 shadow-sm transition-all"><Flag className="h-5 w-5" />Report</button>
                 <button onClick={shareProviderLink} className="flex items-center gap-2 px-5 py-2.5 border border-gray-200 bg-white text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50 shadow-sm transition-all"><Share2 className="h-5 w-5" />Share</button>
@@ -715,6 +729,17 @@ export function ProviderProfileClient({ initialProvider }: { initialProvider: Fu
               {provider?.profile?.languages && <div className="flex items-center gap-1.5 bg-gray-50 rounded-lg px-3 py-1.5 border border-gray-100"><Languages className="h-4 w-4 text-gray-400" /><span>{provider.profile.languages}</span></div>}
             </div>
           </div>
+
+          {!hasServices && (
+            <div className="mx-6 pb-4">
+              <div className="bg-primary-50 border border-primary-100 rounded-xl p-3 flex items-start gap-2">
+                <MessageCircle className="h-4 w-4 text-primary-600 flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-gray-700">
+                  {providerName} hasn&apos;t listed any services yet. Message them to ask about pricing and availability.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
