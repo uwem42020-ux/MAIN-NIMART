@@ -3,6 +3,15 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   trailingSlash: false,
 
+  // Ensure sharp + libvips native binaries are included in the
+  // serverless bundle for /api/upload (fixes 500 on Vercel).
+  outputFileTracingIncludes: {
+    '/api/upload': [
+      './node_modules/sharp/**/*',
+      './node_modules/@img/**/*',
+    ],
+  },
+
   images: {
     // Cache transformed images for 30 days instead of the default (60 seconds).
     // This is the #1 cause of high transformation counts — the same image variant
