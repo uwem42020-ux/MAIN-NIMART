@@ -10,7 +10,8 @@ import toast from 'react-hot-toast';
 import {
   Store, Save, Home, Landmark, Phone,
   Loader2, Camera, Check, ChevronRight, ChevronLeft,
-  Upload, Navigation, Image, Trash2, Briefcase
+  Upload, Navigation, Image, Trash2, Briefcase,
+  Plus, Edit2, Info, X,
 } from 'lucide-react';
 import { TIERS, getCategoriesByTier, getSubcategoriesByCategory } from '@/data/categories';
 import type { Category, Subcategory } from '@/data/categories';
@@ -24,6 +25,28 @@ const MIN_DESCRIPTION_LENGTH = 30;
 interface PortfolioImage {
   id: string;
   image_url: string;
+}
+
+interface ServiceItem {
+  name: string;
+  description: string | null;
+  price: number;
+  price_type: 'fixed' | 'hourly' | 'daily' | 'negotiable';
+}
+
+const PRICE_TYPE_LABELS: Record<string, string> = {
+  fixed: 'Fixed Price',
+  hourly: 'Per Hour',
+  daily: 'Per Day',
+  negotiable: 'Negotiable',
+};
+
+function formatServicePrice(s: { price: number; price_type: string }): string {
+  if (s.price_type === 'negotiable') return 'Negotiable';
+  const base = `₦${s.price.toLocaleString()}`;
+  if (s.price_type === 'hourly') return `${base}/hr`;
+  if (s.price_type === 'daily') return `${base}/day`;
+  return base;
 }
 
 const INPUT_CLS =
@@ -66,11 +89,11 @@ export default function ProviderSetup() {
   // Step 1: Business & Location
   const [businessName, setBusinessName] = useState('');
   const [description, setDescription] = useState('');
-  const [experienceYears, setExperienceYears] = useState(''); // NEW
+  const [experienceYears, setExperienceYears] = useState('');
   const [descShake, setDescShake] = useState(false);
   const [selectedLgaId, setSelectedLgaId] = useState<string>('');
-  const [selectedLgaName, setSelectedLgaName] = useState<string>('');
-  const [selectedStateName, setSelectedStateName] = useState<string>('');
+  const [selectedLgaName, setSelectedLgaName] = useState('');
+  const [selectedStateName, setSelectedStateName] = useState('');
   const [mapLat, setMapLat] = useState<number>(9.0556);
   const [mapLng, setMapLng] = useState<number>(7.4914);
   const [hasLocation, setHasLocation] = useState(false);
@@ -79,14 +102,19 @@ export default function ProviderSetup() {
   const [lgas, setLgas] = useState<{ lga_id: number; lga_name: string; lat: number; lng: number }[]>([]);
   const [selectedStateId, setSelectedStateId] = useState<string>('');
 
-  // Step 2: Category
+  // Step 2: Category + Services
   const [selectedTier, setSelectedTier] = useState('automotive');
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
-  const [startingPrice, setStartingPrice] = useState('');
-  const [priceType, setPriceType] = useState<'fixed' | 'hourly' | 'negotiable'>('fixed');
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [editingServiceIndex, setEditingServiceIndex] = useState<number | null>(null);
+  const [svcName, setSvcName] = useState('');
+  const [svcDescription, setSvcDescription] = useState('');
+  const [svcPrice, setSvcPrice] = useState('');
+  const [svcPriceType, setSvcPriceType] = useState<ServiceItem['price_type']>('fixed');
 
   // Step 3: Portfolio
   const [portfolioImages, setPortfolioImages] = useState<PortfolioImage[]>([]);
@@ -151,20 +179,20 @@ export default function ProviderSetup() {
       const { data: provider } = await db.from('providers')
         .select('business_name, description, selected_tier_slug, selected_category_slug, selected_subcategory_id')
         .eq('id', user!.id).single();
-        if (provider) {
-          const p = provider as any;
-          if (p.business_name) setBusinessName(p.business_name);
-  
-          const isTriggerDefault =
-            p.description === 'Professional service provider' &&
-            p.selected_tier_slug === 'automotive' &&
-            p.selected_category_slug === 'vehicle-mechanics';
-  
-          if (p.description && !isTriggerDefault) setDescription(p.description);
-          if (p.selected_tier_slug && !isTriggerDefault) setSelectedTier(p.selected_tier_slug);
-          if (p.selected_category_slug && !isTriggerDefault) setSelectedCategory(p.selected_category_slug);
-          if (p.selected_subcategory_id && !isTriggerDefault) setSelectedSubcategoryId(p.selected_subcategory_id.toString());
-        }
+      if (provider) {
+        const p = provider as any;
+        if (p.business_name) setBusinessName(p.business_name);
+
+        const isTriggerDefault =
+          p.description === 'Professional service provider' &&
+          p.selected_tier_slug === 'automotive' &&
+          p.selected_category_slug === 'vehicle-mechanics';
+
+        if (p.description && !isTriggerDefault) setDescription(p.description);
+        if (p.selected_tier_slug && !isTriggerDefault) setSelectedTier(p.selected_tier_slug);
+        if (p.selected_category_slug && !isTriggerDefault) setSelectedCategory(p.selected_category_slug);
+        if (p.selected_subcategory_id && !isTriggerDefault) setSelectedSubcategoryId(p.selected_subcategory_id.toString());
+      }
       const { data: profileData } = await db.from('profiles')
         .select('lga_id, lga_name, street_address, landmark, phone, lat, lng, avatar_url, experience_years')
         .eq('id', user!.id).single();
@@ -174,7 +202,7 @@ export default function ProviderSetup() {
           setAvatarPreview(pr.avatar_url);
           setUploadComplete(true);
         }
-        if (pr.experience_years) setExperienceYears(String(pr.experience_years)); // NEW
+        if (pr.experience_years) setExperienceYears(String(pr.experience_years));
         if (pr.lga_id) {
           setSelectedLgaId(pr.lga_id.toString());
           setSelectedLgaName(pr.lga_name || '');
@@ -196,6 +224,22 @@ export default function ProviderSetup() {
         .eq('provider_id', user!.id)
         .order('created_at', { ascending: false });
       if (portfolioData) setPortfolioImages((portfolioData as any[]) || []);
+
+      // Load existing services so editing setup doesn't wipe them.
+      const { data: servicesData } = await db.from('provider_services')
+        .select('id, name, description, price, price_type')
+        .eq('provider_id', user!.id)
+        .order('created_at', { ascending: true });
+      if (servicesData) {
+        setServices(
+          ((servicesData as any[]) || []).map((s: any) => ({
+            name: s.name,
+            description: s.description ?? null,
+            price: Number(s.price) || 0,
+            price_type: (s.price_type || 'fixed') as ServiceItem['price_type'],
+          })),
+        );
+      }
     }
     fetchExisting();
   }, [user]);
@@ -257,7 +301,7 @@ export default function ProviderSetup() {
     );
   }, [states]);
 
-  // --- UPDATED Avatar Upload (Cloudflare R2) ---
+  // --- Avatar Upload (Cloudflare R2) ---
   const uploadAvatar = async (file: File): Promise<string | null> => {
     if (!user) return null;
     const compressedFile = await compressImage(file);
@@ -321,7 +365,7 @@ export default function ProviderSetup() {
     }
   };
 
-  // --- UPDATED Portfolio Upload (Cloudflare R2) ---
+  // --- Portfolio Upload (Cloudflare R2) ---
   const handlePortfolioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
@@ -373,7 +417,6 @@ export default function ProviderSetup() {
   const removePortfolioImage = async (id: string, url: string) => {
     if (!confirm('Delete this photo?')) return;
     try {
-      // As before, we just delete from the DB. The file remains in R2 safely.
       await db.from('portfolio_images').delete().eq('id', id);
       setPortfolioImages(prev => prev.filter(p => p.id !== id));
       toast.success('Photo deleted');
@@ -388,7 +431,7 @@ export default function ProviderSetup() {
     setPhoneError(ok ? '' : 'Enter valid 10-digit Nigerian phone number');
     return ok;
   };
-  
+
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let val = e.target.value;
     if (!val.startsWith('+234')) val = '+234' + val.replace(/\D/g, '');
@@ -398,11 +441,67 @@ export default function ProviderSetup() {
     else setPhoneError('');
   };
 
+  // ─── Service modal handlers ────────────────────────────────────────
+  const openAddService = () => {
+    setEditingServiceIndex(null);
+    setSvcName('');
+    setSvcDescription('');
+    setSvcPrice('');
+    setSvcPriceType('fixed');
+    setServiceModalOpen(true);
+  };
+
+  const openEditService = (idx: number) => {
+    const s = services[idx];
+    if (!s) return;
+    setEditingServiceIndex(idx);
+    setSvcName(s.name);
+    setSvcDescription(s.description ?? '');
+    setSvcPrice(String(s.price));
+    setSvcPriceType(s.price_type);
+    setServiceModalOpen(true);
+  };
+
+  const handleSaveService = () => {
+    const name = svcName.trim();
+    if (name.length < 2) {
+      toast.error('Please enter a service name');
+      return;
+    }
+    const priceNum = parseFloat(svcPrice);
+    if (isNaN(priceNum) || priceNum < 0) {
+      toast.error('Please enter a valid price');
+      return;
+    }
+    const item: ServiceItem = {
+      name,
+      description: svcDescription.trim() || null,
+      price: priceNum,
+      price_type: svcPriceType,
+    };
+    setServices(prev => {
+      if (editingServiceIndex !== null) {
+        const next = [...prev];
+        next[editingServiceIndex] = item;
+        return next;
+      }
+      return [...prev, item];
+    });
+    setServiceModalOpen(false);
+  };
+
+  const removeService = (idx: number) => {
+    const s = services[idx];
+    if (!s) return;
+    if (!confirm(`Remove "${s.name}"?`)) return;
+    setServices(prev => prev.filter((_, i) => i !== idx));
+  };
+
   const canProceed = (): boolean => {
     switch (step) {
       case 0: return !!avatarPreview && uploadComplete && phoneNumber.length === 14 && !phoneError;
       case 1: return businessName.trim().length > 0 && hasLocation;
-      case 2: return !!selectedTier && !!selectedCategory && !!selectedSubcategoryId && !!startingPrice && parseFloat(startingPrice) > 0;
+      case 2: return !!selectedTier && !!selectedCategory && !!selectedSubcategoryId && services.length > 0;
       case 3: return portfolioImages.length >= MIN_PORTFOLIO_PHOTOS;
       case 4: return !!streetAddress.trim() && termsAccepted;
       default: return false;
@@ -457,14 +556,17 @@ export default function ProviderSetup() {
             selected_subcategory_id: parseInt(selectedSubcategoryId),
           }).eq('id', user.id);
 
+          // Save the full services list (real services, not synthetic).
           await db.from('provider_services').delete().eq('provider_id', user.id);
-          await db.from('provider_services').insert({
-            provider_id: user.id,
-            name: `${subcategories.find(s => s.id.toString() === selectedSubcategoryId)?.name || selectedCategory} Service`,
-            description: null,
-            price: parseFloat(startingPrice),
-            price_type: priceType,
-          });
+          await db.from('provider_services').insert(
+            services.map((s) => ({
+              provider_id: user.id,
+              name: s.name,
+              description: s.description,
+              price: s.price,
+              price_type: s.price_type,
+            })),
+          );
         }
       }
     } catch (err) {
@@ -497,8 +599,34 @@ export default function ProviderSetup() {
       return;
     }
 
+    if (services.length === 0) {
+      setStep(2);
+      toast.error('Please add at least one service before finishing setup');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     setLoading(true);
+    let insertedServiceIds: string[] = [];
     try {
+      // 1. Save services FIRST so the RPC gate (>=1 service) passes.
+      await db.from('provider_services').delete().eq('provider_id', user!.id);
+      const { data: insertedRows, error: svcError } = await db
+        .from('provider_services')
+        .insert(
+          services.map((s) => ({
+            provider_id: user!.id,
+            name: s.name,
+            description: s.description,
+            price: s.price,
+            price_type: s.price_type,
+          })),
+        )
+        .select('id');
+      if (svcError) throw new Error('Failed to save services: ' + svcError.message);
+      insertedServiceIds = ((insertedRows as any[]) ?? []).map((r) => r.id);
+
+      // 2. Complete provider setup via RPC.
       const params = {
         p_user_id: user!.id,
         p_business_name: businessName,
@@ -518,26 +646,24 @@ export default function ProviderSetup() {
       if (error) throw error;
       if (!(data as any).success) throw new Error((data as any).error);
 
-      // Save the optional experience years if they filled it in
+      // 3. Save the optional experience years if they filled it in.
       await db.from('profiles').update({
-        experience_years: experienceYears ? parseInt(experienceYears) : null
+        experience_years: experienceYears ? parseInt(experienceYears) : null,
       }).eq('id', user!.id);
-
-      await db.from('provider_services').delete().eq('provider_id', user!.id);
-      const { error: svcError } = await db.from('provider_services').insert({
-        provider_id: user!.id,
-        name: `${subcategories.find(s => s.id.toString() === selectedSubcategoryId)?.name || selectedCategory} Service`,
-        description: null,
-        price: parseFloat(startingPrice),
-        price_type: priceType,
-      });
-      if (svcError) console.error('Failed to save initial service:', svcError);
 
       try { await refreshProfile(); } catch {}
 
       toast.success('Profile setup complete!');
       router.push('/provider/dashboard');
     } catch (err: any) {
+      // Roll back inserted services on failure so the user can retry cleanly.
+      if (insertedServiceIds.length > 0) {
+        try {
+          await db.from('provider_services').delete().in('id', insertedServiceIds);
+        } catch {
+          // ignore rollback failure
+        }
+      }
       setSubmitError(err.message);
       toast.error(err.message);
     } finally {
@@ -813,7 +939,6 @@ export default function ProviderSetup() {
                   </div>
                 </div>
 
-                {/* NEW: Optional Experience Years */}
                 <div>
                   <label className={LABEL_CLS}>
                     Years of Experience <span className="text-gray-400 font-normal">(Optional but recommended)</span>
@@ -886,7 +1011,7 @@ export default function ProviderSetup() {
               </div>
             )}
 
-            {/* ===== STEP 2: CATEGORY ===== */}
+            {/* ===== STEP 2: CATEGORY + SERVICES ===== */}
             {step === 2 && (
               <div className="bg-white rounded-2xl shadow-sm ring-1 ring-gray-100 p-6 sm:p-8 space-y-5">
                 <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
@@ -943,30 +1068,77 @@ export default function ProviderSetup() {
                     ))}
                   </select>
                 </div>
-                <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-gray-100">
-                  <div>
-                    <label className={LABEL_CLS}>Starting Price (₦) <span className="text-red-500">*</span></label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={startingPrice}
-                      onChange={(e) => setStartingPrice(e.target.value)}
-                      className={INPUT_CLS}
-                      placeholder="e.g. 5000"
-                    />
+
+                {/* ── Your services (required) ── */}
+                <div className="pt-4 border-t border-gray-100">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h3 className="text-base font-semibold text-gray-900">
+                      Your services <span className="text-red-500">*</span>
+                    </h3>
                   </div>
-                  <div>
-                    <label className={LABEL_CLS}>Price Type <span className="text-red-500">*</span></label>
-                    <select
-                      value={priceType}
-                      onChange={(e) => setPriceType(e.target.value as any)}
-                      className={INPUT_CLS}
-                    >
-                      <option value="fixed">Fixed Price</option>
-                      <option value="hourly">Per Hour</option>
-                      <option value="negotiable">Negotiable</option>
-                    </select>
-                  </div>
+                  <p className="text-sm text-gray-500 mb-4">
+                    Add at least one service with a price. Customers will choose from this list when they book you.
+                  </p>
+
+                  {services.length > 0 ? (
+                    <div className="space-y-2 mb-3">
+                      {services.map((s, idx) => (
+                        <div
+                          key={`${s.name}-${idx}`}
+                          className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl ring-1 ring-gray-100"
+                        >
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm">{s.name}</p>
+                            {s.description && (
+                              <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">
+                                {s.description}
+                              </p>
+                            )}
+                            <div className="flex items-center gap-2 mt-1.5">
+                              <span className="text-base font-bold text-primary-600">
+                                {formatServicePrice(s)}
+                              </span>
+                              <span className="text-[10px] font-semibold text-gray-600 bg-white px-2 py-0.5 rounded-full border border-gray-200">
+                                {PRICE_TYPE_LABELS[s.price_type] ?? s.price_type}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditService(idx)}
+                              className="p-1.5 rounded-lg text-gray-500 hover:text-primary-600 hover:bg-primary-50 transition-colors"
+                              title="Edit service"
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeService(idx)}
+                              className="p-1.5 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+                              title="Remove service"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 p-3 bg-primary-50 rounded-xl text-sm text-primary-700 mb-3">
+                      <Info className="h-4 w-4 flex-shrink-0" />
+                      <span>You haven&apos;t added any services yet.</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={openAddService}
+                    className="w-full flex items-center justify-center gap-2 p-3.5 border-2 border-dashed border-primary-200 rounded-xl font-semibold text-primary-700 hover:bg-primary-50 hover:border-primary-400 transition-all duration-200"
+                  >
+                    <Plus className="h-5 w-5" />
+                    {services.length > 0 ? 'Add another service' : 'Add your first service'}
+                  </button>
                 </div>
               </div>
             )}
@@ -1155,6 +1327,91 @@ export default function ProviderSetup() {
           </div>
         </form>
       </div>
+
+      {/* ── Add / Edit service modal ── */}
+      {serviceModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between p-4 border-b">
+              <h2 className="text-lg font-semibold text-gray-900">
+                {editingServiceIndex !== null ? 'Edit Service' : 'Add Service'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setServiceModalOpen(false)}
+                className="p-1 rounded hover:bg-gray-100 transition-colors"
+              >
+                <X className="h-5 w-5 text-gray-500" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4 overflow-y-auto">
+              <div>
+                <label className={LABEL_CLS}>Service Name <span className="text-red-500">*</span></label>
+                <input
+                  type="text"
+                  value={svcName}
+                  onChange={(e) => setSvcName(e.target.value)}
+                  className={INPUT_CLS}
+                  placeholder="e.g., Engine oil change"
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLS}>Description <span className="text-gray-400 font-normal">(optional)</span></label>
+                <textarea
+                  value={svcDescription}
+                  onChange={(e) => setSvcDescription(e.target.value)}
+                  rows={2}
+                  className={INPUT_CLS + ' resize-none'}
+                  placeholder="Brief description of what's included"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={LABEL_CLS}>Price (₦) <span className="text-red-500">*</span></label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={svcPrice}
+                    onChange={(e) => setSvcPrice(e.target.value)}
+                    className={INPUT_CLS}
+                    placeholder="0.00"
+                  />
+                </div>
+                <div>
+                  <label className={LABEL_CLS}>Price Type</label>
+                  <select
+                    value={svcPriceType}
+                    onChange={(e) => setSvcPriceType(e.target.value as ServiceItem['price_type'])}
+                    className={INPUT_CLS}
+                  >
+                    <option value="fixed">Fixed Price</option>
+                    <option value="hourly">Per Hour</option>
+                    <option value="daily">Per Day</option>
+                    <option value="negotiable">Negotiable</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setServiceModalOpen(false)}
+                  className="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveService}
+                  className="flex-1 bg-primary-600 text-white px-4 py-2.5 rounded-xl font-semibold hover:bg-primary-700 transition-colors"
+                >
+                  {editingServiceIndex !== null ? 'Save Changes' : 'Add Service'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

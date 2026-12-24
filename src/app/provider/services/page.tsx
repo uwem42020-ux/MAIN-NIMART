@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { db } from '@/lib/supabase-any';
-import { Plus, Edit2, Trash2, X, Save } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Save, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '@/lib/utils';
 import { NimartSpinner } from '@/components/common/NimartSpinner';
@@ -116,7 +116,15 @@ export default function ProviderServices() {
     }
   }
 
+  // Guard: a provider must keep at least one service to receive bookings.
+  // Blocked both in the button state and in this handler (belt-and-braces).
   async function deleteService(id: string) {
+    if (services.length <= 1) {
+      toast.error(
+        'You need at least one service to receive bookings. Add a replacement service first.',
+      );
+      return;
+    }
     if (!confirm('Are you sure you want to delete this service?')) return;
     try {
       const { error } = await db
@@ -130,6 +138,8 @@ export default function ProviderServices() {
       toast.error(error.message);
     }
   }
+
+  const isLastService = services.length <= 1;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
@@ -156,42 +166,63 @@ export default function ProviderServices() {
           </button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {services.map(service => (
-            <div key={service.id} className="bg-white rounded-lg shadow-sm border p-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="font-semibold text-gray-900">{service.name}</h3>
-                  {service.description && (
-                    <p className="text-sm text-gray-500 mt-1">{service.description}</p>
-                  )}
-                  <div className="flex items-center gap-3 mt-2">
-                    <span className="text-lg font-bold text-primary-600">
-                      ₦{service.price.toLocaleString()}
-                    </span>
-                    <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">
-                      {priceTypeLabels[service.price_type]}
-                    </span>
+        <>
+          {isLastService && (
+            <div className="mb-4 flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+              <span>
+                This is your only service. Add another service before you can remove this one — customers need at least one service to book you.
+              </span>
+            </div>
+          )}
+          <div className="space-y-3">
+            {services.map(service => (
+              <div key={service.id} className="bg-white rounded-lg shadow-sm border p-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="font-semibold text-gray-900">{service.name}</h3>
+                    {service.description && (
+                      <p className="text-sm text-gray-500 mt-1">{service.description}</p>
+                    )}
+                    <div className="flex items-center gap-3 mt-2">
+                      <span className="text-lg font-bold text-primary-600">
+                        ₦{service.price.toLocaleString()}
+                      </span>
+                      <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">
+                        {priceTypeLabels[service.price_type]}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => openEditModal(service)}
+                      className="p-2 text-gray-500 hover:text-primary-600 hover:bg-gray-100 rounded"
+                    >
+                      <Edit2 className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => deleteService(service.id)}
+                      disabled={isLastService}
+                      title={
+                        isLastService
+                          ? 'Add another service first — you need at least one to receive bookings'
+                          : 'Delete service'
+                      }
+                      className={cn(
+                        'p-2 rounded',
+                        isLastService
+                          ? 'text-gray-300 cursor-not-allowed'
+                          : 'text-gray-500 hover:text-red-600 hover:bg-gray-100',
+                      )}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => openEditModal(service)}
-                    className="p-2 text-gray-500 hover:text-primary-600 hover:bg-gray-100 rounded"
-                  >
-                    <Edit2 className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => deleteService(service.id)}
-                    className="p-2 text-gray-500 hover:text-red-600 hover:bg-gray-100 rounded"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
 
       {/* Modal */}
