@@ -3,13 +3,16 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Nimart vs NIMART – What’s the Difference? | Nimart Nigeria',
+  // Short title — under 60 chars — no "| Nimart" added by template
+  title: {
+    absolute: 'Nimart vs NIMART: What\'s the Difference?',
+  },
   description:
-    'Nimart is Nigeria’s trusted service marketplace connecting customers with verified professionals. NIMART is a medical term for Nurse‑Initiated Management of Antiretroviral Therapy. Learn the difference between Nimart and NIMART.',
+    'Two different things share the name NIMART. One is a Nigerian service marketplace. The other is a medical program. Here\'s how to tell them apart in 30 seconds.',
   openGraph: {
-    title: 'Nimart vs NIMART – What’s the Difference? | Nimart Nigeria',
+    title: 'Nimart vs NIMART: What\'s the Difference?',
     description:
-      'Nimart is Nigeria’s trusted service marketplace. NIMART is a medical term. Here’s the difference between the two.',
+      'One is a Nigerian service marketplace. The other is a medical program. Here\'s how to tell them apart.',
     url: 'https://www.nimart.ng/nimart-vs-nimart',
     siteName: 'Nimart',
     images: ['/og-image.png'],
@@ -20,19 +23,19 @@ export default function NimartVsNimartPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 mb-4">
-        Nimart vs NIMART – What's the Difference?
+        Nimart vs NIMART – What&apos;s the Difference?
       </h1>
 
       <p className="text-gray-600 mb-8">
         The names are similar, but they refer to two very different things.
-        Here's a simple explanation so there's no confusion.
+        Here&apos;s a simple explanation so there&apos;s no confusion.
       </p>
 
       {/* Nimart */}
       <section className="mb-10">
         <h2 className="text-2xl font-bold text-gray-900 mb-3">What is Nimart?</h2>
         <p className="text-gray-700 mb-2">
-          <strong>Nimart</strong> is Nigeria's trusted service marketplace.
+          <strong>Nimart</strong> is Nigeria&apos;s trusted service marketplace.
           It helps customers find and book verified professionals for any service —
           from plumbers and electricians to hairdressers and mechanics.
         </p>
