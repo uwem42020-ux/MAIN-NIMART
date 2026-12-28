@@ -50,6 +50,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { category: 'private-cooks', state: 'abuja' },
     { category: 'delivery', state: 'lagos' },
     { category: 'delivery', state: 'abuja' },
+    { category: 'cleaning', state: 'abuja' },
+    { category: 'cleaning', state: 'lagos' },
+    { category: 'fashion-design', state: 'rivers' },
+    { category: 'graphic-design', state: 'abuja' },
+    { category: 'graphic-design', state: 'lagos' },
+    { category: 'photography-videography', state: 'abuja' },
+    { category: 'tailoring', state: 'lagos' },
   ];
 
   const hiringUrls = writtenHiringPages
@@ -169,7 +176,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     ...staticPages,
-    ...hiringUrls,        // ← ADDED
+    ...hiringUrls,
     ...providerUrls,
     ...blogUrls,
     ...tierUrls,

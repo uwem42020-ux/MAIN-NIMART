@@ -7,14 +7,12 @@ import { supabase } from '@/lib/supabase';
 import { db } from '@/lib/supabase-any';
 import { format, isToday, isTomorrow, isThisWeek, parseISO } from 'date-fns';
 import {
-  Calendar, Clock, MapPin, Star, XCircle, MessageCircle,
-  CheckCircle, AlertCircle, RefreshCw, ShieldAlert,
-  ChevronDown, ThumbsUp, ThumbsDown, Loader2, Flag, Share2
+  Calendar, Clock, MapPin, Star, XCircle,
+  ChevronDown, ThumbsUp, ThumbsDown, Loader2, Flag, Share2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
-import { NimartSpinner } from '@/components/common/NimartSpinner';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookingStatusTimeline } from '@/components/common/BookingStatusTimeline';
 import { FlagBookingModal } from '@/components/customer/FlagBookingModal';
@@ -24,8 +22,8 @@ interface Booking {
   booking_number: string;
   provider_id: string;
   service_name: string;
-  booking_date: string;
-  booking_time: string;
+  booking_date: string | null;
+  booking_time: string | null;
   duration_minutes: number;
   price: number | null;
   location: string;
@@ -38,6 +36,7 @@ interface Booking {
   customer_confirmation_status: string;
   dispute_reason: string | null;
   receipt_token: string | null;
+  acquisition_mode?: string | null;
 }
 
 const tabs = [
@@ -52,10 +51,14 @@ const tabs = [
 const statusColors: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-800 border-yellow-200',
   confirmed: 'bg-blue-100 text-blue-800 border-blue-200',
+  on_the_way: 'bg-blue-100 text-blue-800 border-blue-200',
+  arrived: 'bg-purple-100 text-purple-800 border-purple-200',
   in_progress: 'bg-purple-100 text-purple-800 border-purple-200',
   completed: 'bg-green-100 text-green-800 border-green-200',
   cancelled_by_customer: 'bg-red-100 text-red-800 border-red-200',
   cancelled_by_provider: 'bg-red-100 text-red-800 border-red-200',
+  declined: 'bg-red-100 text-red-800 border-red-200',
+  expired: 'bg-gray-100 text-gray-800 border-gray-200',
   no_show: 'bg-gray-100 text-gray-800 border-gray-200',
 };
 
@@ -78,8 +81,8 @@ export default function CustomerBookings() {
         .from('bookings')
         .select('*')
         .eq('customer_id', user.id)
-        .order('created_at', { ascending: false }) // 🔥 FIX: Sort by newest created
-        .limit(100); // 🔥 FIX: Prevent loading 1000+ bookings
+        .order('created_at', { ascending: false })
+        .limit(100);
 
       if (activeTab === 'cancelled') {
         query = query.in('status', ['cancelled_by_customer', 'cancelled_by_provider']);
@@ -114,7 +117,7 @@ export default function CustomerBookings() {
   useEffect(() => {
     if (!user) return;
     const channel = supabase
-      .channel('customer-bookings-realtime')
+      .channel(`customer-bookings-realtime-${Date.now()}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'bookings', filter: `customer_id=eq.${user.id}` },
@@ -133,17 +136,22 @@ export default function CustomerBookings() {
     cancelled: bookings.filter(b => b.status.startsWith('cancelled')).length,
   } : {};
 
+  // Cancel via RPC — direct .update({ status }) is blocked by guard trigger
   const handleCancel = async (bookingId: string) => {
     if (!confirm('Cancel this booking?')) return;
-    const { error } = await db
-      .from('bookings')
-      .update({ status: 'cancelled_by_customer', cancelled_at: new Date().toISOString(), cancelled_by: user?.id })
-      .eq('id', bookingId);
-    if (error) toast.error(error.message);
-    else {
-      toast.success('Booking cancelled');
-      queryClient.invalidateQueries({ queryKey: ['customer-bookings', user?.id] });
+    const { data, error } = await db.rpc('transition_booking_status', {
+      p_booking_id: bookingId,
+      p_expected_status: 'any_active',
+      p_new_status: 'cancelled_by_customer',
+      p_price: null,
+      p_cancellation_reason: 'Cancelled by customer',
+    });
+    if (error || !data?.success) {
+      toast.error(data?.error || error?.message || 'Could not cancel. Try again.');
+      return;
     }
+    toast.success('Booking cancelled');
+    queryClient.invalidateQueries({ queryKey: ['customer-bookings', user?.id] });
   };
 
   const handleConfirmCompletion = async (bookingId: string) => {
@@ -164,7 +172,6 @@ export default function CustomerBookings() {
       toast.error(error.message);
       return;
     }
-
     if (!data) {
       toast.error('Booking not found. Please refresh and try again.');
       return;
@@ -208,12 +215,32 @@ export default function CustomerBookings() {
     }
   };
 
-  const formatBookingDate = (dateStr: string) => {
-    const date = parseISO(dateStr);
-    if (isToday(date)) return `Today, ${format(date, 'MMM d')}`;
-    if (isTomorrow(date)) return `Tomorrow, ${format(date, 'MMM d')}`;
-    if (isThisWeek(date, { weekStartsOn: 1 })) return format(date, 'EEEE, MMM d');
-    return format(date, 'MMM d, yyyy');
+  // Null-safe date + time — immediate bookings have null booking_date/time
+  const formatBookingDate = (dateStr: string | null): string => {
+    if (!dateStr) return 'As soon as possible';
+    try {
+      const date = parseISO(dateStr);
+      if (isNaN(date.getTime())) return dateStr;
+      if (isToday(date)) return `Today, ${format(date, 'MMM d')}`;
+      if (isTomorrow(date)) return `Tomorrow, ${format(date, 'MMM d')}`;
+      if (isThisWeek(date, { weekStartsOn: 1 })) return format(date, 'EEEE, MMM d');
+      return format(date, 'MMM d, yyyy');
+    } catch {
+      return dateStr;
+    }
+  };
+
+  const formatBookingTime = (timeStr: string | null): string => {
+    if (!timeStr) return '';
+    try {
+      const [h, m] = timeStr.split(':');
+      const hh = parseInt(h, 10);
+      const period = hh >= 12 ? 'PM' : 'AM';
+      const h12 = hh % 12 === 0 ? 12 : hh % 12;
+      return `${h12}:${(m ?? '00').slice(0, 2)} ${period}`;
+    } catch {
+      return timeStr;
+    }
   };
 
   const activeBookings = bookings?.filter(
@@ -316,15 +343,31 @@ export default function CustomerBookings() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-2 flex-wrap">
                     <span className="text-sm font-bold text-gray-800 font-mono tracking-wide">{booking.booking_number}</span>
-                    <span className={cn('px-2.5 py-1 rounded-full text-xs font-medium border', statusColors[booking.status])}>
+                    <span className={cn('px-2.5 py-1 rounded-full text-xs font-medium border', statusColors[booking.status] || 'bg-gray-100 text-gray-800 border-gray-200')}>
                       {booking.status.replace(/_/g, ' ')}
                     </span>
                   </div>
                   <h3 className="font-semibold text-gray-900">{booking.service_name}</h3>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-sm text-gray-600">
-                    <div className="flex items-center gap-1"><Calendar className="h-4 w-4 text-primary-500" />{formatBookingDate(booking.booking_date)}</div>
-                    <div className="flex items-center gap-1"><Clock className="h-4 w-4 text-primary-500" />{booking.booking_time} ({booking.duration_minutes} min)</div>
-                    <div className="flex items-center gap-1"><MapPin className="h-4 w-4 text-primary-500" />{booking.location}</div>
+                    <div className="flex items-center gap-1">
+                      <Calendar className="h-4 w-4 text-primary-500" />
+                      {formatBookingDate(booking.booking_date)}
+                    </div>
+                    {booking.booking_time ? (
+                      <div className="flex items-center gap-1">
+                        <Clock className="h-4 w-4 text-primary-500" />
+                        {formatBookingTime(booking.booking_time)} ({booking.duration_minutes} min)
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <Clock className="h-4 w-4 text-primary-500" />
+                        {booking.duration_minutes} min
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1">
+                      <MapPin className="h-4 w-4 text-primary-500" />
+                      {booking.location}
+                    </div>
                   </div>
                   {booking.price && <p className="mt-2 text-sm font-semibold">₦{booking.price.toLocaleString()}</p>}
                   {booking.special_instructions && (
@@ -335,7 +378,7 @@ export default function CustomerBookings() {
                     </button>
                   )}
                   {expandedBooking === booking.id && booking.special_instructions && (
-                    <p className="mt-2 text-sm text-gray-500 italic bg-gray-50 rounded-lg px-3 py-1.5">"{booking.special_instructions}"</p>
+                    <p className="mt-2 text-sm text-gray-500 italic bg-gray-50 rounded-lg px-3 py-1.5">&quot;{booking.special_instructions}&quot;</p>
                   )}
                 </div>
 
@@ -470,15 +513,31 @@ export default function CustomerBookings() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-2 flex-wrap">
                             <span className="text-sm font-bold text-gray-800 font-mono tracking-wide">{booking.booking_number}</span>
-                            <span className={cn('px-2.5 py-1 rounded-full text-xs font-medium border', statusColors[booking.status])}>
+                            <span className={cn('px-2.5 py-1 rounded-full text-xs font-medium border', statusColors[booking.status] || 'bg-gray-100 text-gray-800 border-gray-200')}>
                               {booking.status.replace(/_/g, ' ')}
                             </span>
                           </div>
                           <h3 className="font-semibold text-gray-900">{booking.service_name}</h3>
                           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-sm text-gray-600">
-                            <div className="flex items-center gap-1"><Calendar className="h-4 w-4 text-primary-500" />{formatBookingDate(booking.booking_date)}</div>
-                            <div className="flex items-center gap-1"><Clock className="h-4 w-4 text-primary-500" />{booking.booking_time} ({booking.duration_minutes} min)</div>
-                            <div className="flex items-center gap-1"><MapPin className="h-4 w-4 text-primary-500" />{booking.location}</div>
+                            <div className="flex items-center gap-1">
+                              <Calendar className="h-4 w-4 text-primary-500" />
+                              {formatBookingDate(booking.booking_date)}
+                            </div>
+                            {booking.booking_time ? (
+                              <div className="flex items-center gap-1">
+                                <Clock className="h-4 w-4 text-primary-500" />
+                                {formatBookingTime(booking.booking_time)} ({booking.duration_minutes} min)
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1">
+                                <Clock className="h-4 w-4 text-primary-500" />
+                                {booking.duration_minutes} min
+                              </div>
+                            )}
+                            <div className="flex items-center gap-1">
+                              <MapPin className="h-4 w-4 text-primary-500" />
+                              {booking.location}
+                            </div>
                           </div>
                           {booking.price && <p className="mt-2 text-sm font-semibold">₦{booking.price.toLocaleString()}</p>}
                         </div>
