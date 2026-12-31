@@ -18,11 +18,11 @@ export async function POST(req: Request) {
     const buffer = Buffer.from(arrayBuffer);
 
     // 2. Resize the image using sharp
-    // This makes the image max 800px wide (covers both avatars and portfolio)
-    // It converts to JPEG, reducing a 3MB photo to ~100KB.
+    // Grid cards are ~180px wide on phones; 480px is sharp on 2.6x+ screens.
+    // Converts a 3MB photo to ~30-40KB instead of ~100KB.
     const optimizedBuffer = await sharp(buffer)
-      .resize({ width: 800, withoutEnlargement: true }) // Don't upscale small images
-      .jpeg({ quality: 80, mozjpeg: true })            // Compress heavily
+      .resize({ width: 480, withoutEnlargement: true })
+      .jpeg({ quality: 72, mozjpeg: true })
       .toBuffer();
 
     // 3. Initialize Cloudflare R2 client
@@ -35,8 +35,8 @@ export async function POST(req: Request) {
       },
     });
 
-    // 4. Upload to R2. 
-    // Note: If the path originally ended in .png or .heic, we change it to .jpg 
+    // 4. Upload to R2.
+    // If the path originally ended in .png or .heic, change it to .jpg
     // because sharp converted it to JPEG.
     const finalPath = path.replace(/\.[^/.]+$/, '') + '.jpg';
     const key = `${bucketName}/${finalPath}`;
@@ -45,8 +45,8 @@ export async function POST(req: Request) {
       Bucket: process.env.R2_BUCKET_NAME!,
       Key: key,
       Body: optimizedBuffer,
-      ContentType: 'image/jpeg', // Always JPEG now
-      CacheControl: 'public, max-age=31536000, max-age=31536000', // 1 year cache
+      ContentType: 'image/jpeg',
+      CacheControl: 'public, max-age=31536000',
     });
 
     await s3.send(command);
